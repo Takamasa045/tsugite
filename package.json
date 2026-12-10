@@ -53,7 +53,7 @@
     "@remotion/bundler": "4.0.536",
     "@remotion/media": "4.0.536",
     "@remotion/renderer": "4.0.536",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "remotion": "4.0.536",
