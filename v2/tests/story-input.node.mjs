@@ -72,3 +72,9 @@ test('keeps up to eight distinct clauses in request order', () => {
     '背景はそのまま', '字幕なし', '解説はいらない', '衣装を統一'];
   assert.deepEqual(protectedElements([clauses[0], ...clauses].join('。')), clauses.slice(0, 8));
 });
+
+test('continuity requests stay visible when the duration follows in the same sentence', () => {
+  assert.deepEqual(protectedElements('冬の夜道。同じ人物の衣装を維持して静かな18秒ループ。'),
+    ['同じ人物の衣装を維持して静かな18秒ループ']);
+  assert.deepEqual(protectedElements('衣装は固定してもいいですか？'), []);
+});

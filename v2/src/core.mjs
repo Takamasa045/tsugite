@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { parse, stringify } from 'yaml';
 import { hash, json, fail, read, readJSON, write, inside, exists, locked, fileHash } from './files.mjs';
 import { units, validateBudget, reserve, settle, budgetView } from './budget.mjs';
+import { estimateGeneration } from './estimate.mjs';
 import { plugin, pluginID } from './plugins.mjs';
 import { taste } from './taste.mjs';
 import {inputClips,sourceInputs,audioTracks,captions,arrange} from './timeline.mjs';
@@ -20,8 +21,8 @@ export async function saveState(root, s, event) {
   // One atomic document is authoritative for ledger, jobs and history.
   await write(root, stateFile, s);
 }
-export async function config(root) {
-  const bytes = await read(root, 'tsugite.yaml');
+export async function config(root, source) {
+  const bytes = source ?? await read(root, 'tsugite.yaml');
   const c = parse(bytes, { maxAliasCount: 0 });
   if (!c || typeof c !== 'object' || Array.isArray(c)) fail('Invalid tsugite.yaml');
   const allowed = ['version','name','format','length','use','make','export','budget','checks','knowledge','audio','captions','caption_mode','execution','fps','renderer_options','lang','story'];
@@ -58,8 +59,10 @@ export async function config(root) {
   if (c.story !== undefined) { if (typeof c.story !== 'string' || !c.story.endsWith('.json')) fail('Story plan must be a JSON path'); await inside(root, c.story); }
   return { c, configHash: hash(bytes) };
 }
-async function buildPlan(root) {
-  const { c, configHash } = await config(root), plugins = {}, tasks = [];
+// A proposed YAML document can be quoted even when it exceeds the limit.
+// Every persisted or executable plan still goes through reserve().
+export async function buildPlan(root, proposal) {
+  const { c, configHash } = await config(root, proposal), plugins = {}, tasks = [];
   const retries = await readJSON(root, '.tsugite/retries.json', {});
   const inputs = await inputClips(root,c.use);
   const audio=await audioTracks(root,c.audio??[],c.length),subtitle=await captions(root,c.captions,c.length);
@@ -98,37 +101,42 @@ async function buildPlan(root) {
   plan.timeline.captionMode=c.caption_mode??'soft';
   if(c.renderer_options!==undefined){if(!renderer.implementation.supportsOptions)fail('Renderer does not accept renderer_options');plan.timeline.rendererOptions=structuredClone(c.renderer_options);}
   if(renderer.implementation.validate)await renderer.implementation.validate(plan.timeline);
-  const s = await state(root);
-  reserve(s.ledger, tasks.map(t => ({ id: t.key, ...t.quote })), c.budget);
+  if (proposal === undefined) {
+    const s = await state(root);
+    reserve(s.ledger, tasks.map(t => ({ id: t.key, ...t.quote })), c.budget);
+  }
   return plan;
 }
-export async function plan(root) {
-  return locked(root, async () => {
-    const value = await buildPlan(root);
-    let previous;
-    try { previous = await read(root,'.tsugite/plan.json'); } catch(e) { if(e.code!=='ENOENT') throw e; }
-    const previousPlan = previous ? JSON.parse(previous) : null;
-    const existing = await readJSON(root, '.tsugite/story-reconfirm.json', null);
-    const storyHash = value.story?.source_hash ?? null;
-    let targets = [];
-    if (previousPlan?.story && value.story && previousPlan.story.source_hash !== storyHash) targets = reconfirmAgainst(previousPlan.story, value.story);
-    else if (existing && existing.storyDigest === storyHash) targets = existing.targets ?? [];
-    await write(root, '.tsugite/story-reconfirm.json', { storyDigest: storyHash, targets });
-    if (previous !== undefined && previous !== json(value)) {
-      // Preserve superseded records and never revive approval by reverting files.
-      for (const stage of ['plan','clips','final']) {
-        const approval = await readJSON(root,`.tsugite/approvals/${stage}.json`,{});
-        if (approval.scope) {
-          await write(root,`.tsugite/approvals/history/${randomUUID()}.json`,approval);
-          await write(root,`.tsugite/approvals/${stage}.json`,{stage,superseded:true});
-        }
+// Call only while holding the project lock, including after a targeted revision.
+export async function planLocked(root) {
+  const value = await buildPlan(root);
+  const estimate = estimateGeneration(value, await state(root));
+  let previous;
+  try { previous = await read(root,'.tsugite/plan.json'); } catch(e) { if(e.code!=='ENOENT') throw e; }
+  const previousPlan = previous ? JSON.parse(previous) : null;
+  const existing = await readJSON(root, '.tsugite/story-reconfirm.json', null);
+  const storyHash = value.story?.source_hash ?? null;
+  let targets = [];
+  if (previousPlan?.story && value.story && previousPlan.story.source_hash !== storyHash) targets = reconfirmAgainst(previousPlan.story, value.story);
+  else if (existing && existing.storyDigest === storyHash) targets = existing.targets ?? [];
+  await write(root, '.tsugite/story-reconfirm.json', { storyDigest: storyHash, targets });
+  if (previous !== undefined && previous !== json(value)) {
+    // Preserve superseded records and never revive approval by reverting files.
+    for (const stage of ['plan','clips','final']) {
+      const approval = await readJSON(root,`.tsugite/approvals/${stage}.json`,{});
+      if (approval.scope) {
+        await write(root,`.tsugite/approvals/history/${randomUUID()}.json`,approval);
+        await write(root,`.tsugite/approvals/${stage}.json`,{stage,superseded:true});
       }
     }
-    await write(root, '.tsugite/plan.json', value);
-    const digest = hash(json(value));
-    await write(root, `.tsugite/plans/${digest}.json`, value);
-    return { plan: value, digest, waitingFor: 'plan check', storyReconfirm: targets, review: 'Use tsugite plan to start the confirmation page; add --open to open it in a browser' };
-  });
+  }
+  await write(root, '.tsugite/plan.json', value);
+  const digest = hash(json(value));
+  await write(root, `.tsugite/plans/${digest}.json`, value);
+  return { plan: value, digest, estimate, waitingFor: 'plan check', storyReconfirm: targets, review: 'Use tsugite plan to start the confirmation page; add --open to open it in a browser' };
+}
+export async function plan(root) {
+  return locked(root, () => planLocked(root));
 }
 export async function currentPlan(root) {
   const raw = await read(root, '.tsugite/plan.json'), value = JSON.parse(raw);
@@ -167,15 +175,23 @@ export async function status(root) {
     try { await requireApproval(root, stage, p, digest, s); checks[stage] = 'approved'; }
     catch { checks[stage] = 'waiting'; }
   }
-  return { name: p.name, digest, checks, budget: budgetView(s.ledger), jobs: s.jobs, output: s.renders[digest] ?? null, plan: p };
+  return { name: p.name, digest, checks, budget: budgetView(s.ledger), estimate: estimateGeneration(p, s), jobs: s.jobs, output: s.renders[digest] ?? null, plan: p };
 }
 export async function make(root) {
   return locked(root, async () => {
     const { plan: p, digest } = await currentPlan(root), s = await state(root);
     await requireApproval(root, 'plan', p, digest, s);
+    // A later reused shot might have been edited since the preview. Check all
+    // completed material before spending anything on the first replacement.
+    for (const task of p.tasks) {
+      const job = s.jobs[task.key];
+      if (job?.status === 'done' && await fileHash(root, job.path) !== job.hash) fail('Completed clip changed');
+      if (job && job.status !== 'done') fail('Uncertain task outcome; reconcile before retry');
+    }
     // Reserve the whole batch atomically before the first side effect.
     s.ledger = reserve(s.ledger, p.tasks.map(t => ({ id: t.key, ...t.quote })), p.budget);
     await saveState(root, s, { action: 'reserve', digest });
+    let made = 0;
     for (const task of p.tasks) {
       const previous = s.jobs[task.key];
       if (previous?.status === 'done') { if (await fileHash(root, previous.path) !== previous.hash) fail('Completed clip changed'); continue; }
@@ -200,6 +216,7 @@ export async function make(root) {
         settle(s.ledger, task.key, result.credits);
         s.jobs[task.key] = { ...s.jobs[task.key],id: task.id, path: relative, status: 'done', hash: await fileHash(root, relative) };
         await saveState(root, s, { action: 'make-done', id: task.id });
+        made++;
       } catch (e) {
         // Keep the full reservation on errors and crashes. Never infer a refund.
         reservation.status = 'uncertain'; s.jobs[task.key].status = 'uncertain';
@@ -212,7 +229,7 @@ export async function make(root) {
       const scope = await checkScope(root, 'clips', p, digest, s);
       await write(root, '.tsugite/approvals/clips.json', { stage: 'clips', digest, scope, source: 'configured-zero-new-assets', at: new Date().toISOString() });
     }
-    return { made: p.tasks.length, waitingFor: p.tasks.length || !p.checks.auto_clips ? 'clips check' : 'export', budget: budgetView(s.ledger) };
+    return { made, reused: p.tasks.length - made, waitingFor: p.tasks.length || !p.checks.auto_clips ? 'clips check' : 'export', budget: budgetView(s.ledger) };
   });
 }
 export async function exportVideo(root) {

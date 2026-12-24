@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { directStory, timingRoles } from './story-direction.mjs';
 import { protectedElements, readStoryDuration } from './story-input.mjs';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
@@ -100,14 +101,6 @@ function fitPacing(weights, count) {
   }, 0));
 }
 
-function timingRoles(primary, request) {
-  // No music has been inspected. Do not infer the times of actual verses or choruses.
-  if (primary.id.startsWith('music-')) return ['主題の提示', '展開', '変化', '見せ場', '余韻'];
-  if (primary.id === 'looped-short' && /静か|穏やか|ゆっくり/.test(request)) {
-    return ['開始像', '小さな変化', 'つなぎ', '開始像へ復帰'];
-  }
-  return primary.flow;
-}
 
 export function allocateDuration(seconds, phases, topics = new Set(), roles = phases.map(phase => phase.role)) {
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) fail('duration must be a positive number');
@@ -335,6 +328,8 @@ export async function consult(options = {}) {
     questions: questionsFor(request, seconds, draft.protected_elements),
     recommendation: allocation ? { ...recommendation, allocation } : recommendation,
     direction: directionFor(request, topics),
+    staging: directStory({ request, primary: recommendation.primary, allocation,
+      protectedElements: draft.protected_elements, music: draft.music.status }),
     draft,
     meaning_review: 'not_automated',
     wrote: null
@@ -360,6 +355,7 @@ function storyBrief(result, explicitSeconds) {
     timeline: (allocation?.phases ?? []).map(({ start, end, role }) => ({ start, end, role })),
     protected_elements: draft.protected_elements,
     music: draft.music.status,
+    staging: result.staging,
     questions
   };
 }

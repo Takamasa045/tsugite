@@ -51,6 +51,7 @@ const declaration = /^(?:残したい|残す|守りたい|守る)(?:もの|こ�
 const missing = /(?:^|条件|制約|指定|必要|固定|統一|維持|残したいもの|残すもの)(?:は|が|:)?\s*(?:特に|まだ)?(?:ない|なし|無し|不要|ありません|いらない|決まっていない)(?:です)?$/;
 const keep = /^.+(?:残す|残し|残して|残したい|守る|守って|保つ|そのまま|変えず|(?:揃|そろ)え[るて]|一致させ[るて]|合わせ[るて]|(?:固定|統一|維持)(?:する|して|したい)?)(?:ください|ほしい|です|で)?$/;
 const avoid = /^.+(?:しない|使わない|入れない|つけない|付けない|含めない|変えない|禁止|不要|いらない|無し|なし)(?:で|でください|です)?$/;
+const continuing = /(?:を|は)(?:維持して|固定して|統一して|揃えて|そろえて|変えずに|保ったまま|残したまま|そのままで)(?!も|いい|よい|みたい|はどう|ほしくない).+/;
 const only = /^.+(?:だけ|のみ)を使う$/;
 
 export function protectedElements(request) {
@@ -63,7 +64,7 @@ export function protectedElements(request) {
     const declared = declaration.exec(clause);
     const subject = declared ? clause.slice(declared[0].length) : clause;
     if (!subject || missing.test(subject)) continue;
-    if (!declared && !keep.test(clause) && !avoid.test(clause) && !only.test(clause)) continue;
+    if (!declared && !keep.test(clause) && !avoid.test(clause) && !only.test(clause) && !continuing.test(clause)) continue;
     if (!elements.has(clause)) elements.set(clause, original);
     if (elements.size === 8) break;
   }
