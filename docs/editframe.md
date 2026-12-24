@@ -10,7 +10,7 @@ From the repository root, after a normal `npm ci`:
 npm run editframe:install
 ```
 
-This runs `npm ci --prefix backends/editframe/runtime` and pins `@editframe/cli@0.60.34`, `@editframe/elements@0.60.34`, `@editframe/vite-plugin@0.60.34`, the matching `@editframe/api`, `@editframe/assets`, `@editframe/dev-server` packages, `puppeteer-core@25.10.0` and `vite@8.3.1`. The old native-bridge CLI contract is not used for the HTML backend. Unscoped `editframe@1.0.0` is a different package and is not the CLI.
+This runs `npm ci --prefix backends/editframe/runtime` and pins `@editframe/cli@0.60.34`, `@editframe/elements@0.60.34`, `@editframe/vite-plugin@0.60.34`, the matching `@editframe/api`, `@editframe/assets`, `@editframe/dev-server` packages, `puppeteer-core@25.13.0` and `vite@8.3.7`. The old native-bridge CLI contract is not used for the HTML backend. Unscoped `editframe@1.0.0` is a different package and is not the CLI.
 
 The current CLI targets a separately installed native bridge. Tsugite captures this HTML backend through the current Elements SDK with `seekForRender`, an existing local Chrome, and FFmpeg; the Vite integration uses the official `@editframe/vite-plugin/advanced` entry. Set `CHROME_PATH` to an existing browser when needed. External browser requests and hosted CLI selectors are rejected.
 
