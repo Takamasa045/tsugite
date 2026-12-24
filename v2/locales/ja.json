@@ -4,7 +4,7 @@
     "product": "継手"
   },
   "cli": {
-    "help": "継手 / Tsugite v2 alpha\n使い方: tsugite <command> [--project directory] [--json] [--lang ja|en]\n\n  init <directory> [--from-v1 directory]   オフライン見本を作る、または v1 をコピーする\n  init <directory> --from-v1 dir --flatten file [--archive-v1]\n                                          最終映像をコピーし、旧データを安全に残す\n  init <directory> --template file        持ち運び用の尺枠に見本メディアを入れる\n  init --pack file                       メディアなしの尺テンプレートを書き出す\n  check [--status]                        環境 / いまの工程を確認する\n  plan [--no-review] [--open] [--no-open]  計画し、確認画面の URL を出す\n  make                                   計画承認のあとクリップを作る\n  export                                 クリップ承認のあと書き出す\n  note <text> [--group text] [--global]    非公開の好みメモを残す\n  note --pack file | --import file        好みパックの書き出し / 取り込み\n  clean                                  古い生成ファイルの整理プレビュー\n  plugin list | new <dir> --id <id> | add <local-package-dir>\n  plugin add <bundled-name|directory|archive.tgz|npm:package@exact-version>\n  plugin analyze <id> assets/input [--mock] [--model local-model] [--output assets/captions.srt]\n  plugin knowledge story|prompt-director|file.md\n  plugin skill --to <client-skills-directory>\n  plugin guide inspect | select assets/choice.json [--private-guide file.json]\n  plugin guide preview [--seconds 3] | review [assets/observations.json]\n  plugin story consult --request \"...\" [--seconds N] [--entry idea|script|material|decided] [--output file.json]\n  plugin story check <file.json> | bind <file.json>\n\n通信: tsugite mcp（stdio、いまの案件だけ）\n確認は確認画面だけで承認します。CLI の承認フラグはありません。\nplan は --open を付けない限りブラウザを開きません。--no-open は非推奨で無視します。\nオフライン / mock はサービスアカウント不要。live は明示した非公開接続が必要です。\n",
+    "help": "継手 / Tsugite v2 alpha\n使い方: tsugite <command> [--project directory] [--json] [--lang ja|en]\n\n  init <directory> [--from-v1 directory]   オフライン見本を作る、または v1 をコピーする\n  init <directory> --from-v1 dir --flatten file [--archive-v1]\n                                          最終映像をコピーし、旧データを安全に残す\n  init <directory> --template file        持ち運び用の尺枠に見本メディアを入れる\n  init --pack file                       メディアなしの尺テンプレートを書き出す\n  check [--status]                        環境 / いまの工程を確認する\n  plan [--no-review] [--open] [--no-open]  計画し、確認画面の URL を出す\n  revise --proposal file.json             提供されたカット表と単価で修正案を作る\n  revise --changes edits.json [--apply id] 指定カットの変更と追加費用を確認し、指定した案だけ反映\n  make                                   計画承認のあとクリップを作る\n  export                                 クリップ承認のあと書き出す\n  note <text> [--group text] [--global]    非公開の好みメモを残す\n  note --pack file | --import file        好みパックの書き出し / 取り込み\n  clean                                  古い生成ファイルの整理プレビュー\n  plugin list | new <dir> --id <id> | add <local-package-dir>\n  plugin add <bundled-name|directory|archive.tgz|npm:package@exact-version>\n  plugin analyze <id> assets/input [--mock] [--model local-model] [--output assets/captions.srt]\n  plugin knowledge story|prompt-director|file.md\n  plugin skill --to <client-skills-directory>\n  plugin guide inspect | select assets/choice.json [--private-guide file.json]\n  plugin guide preview [--seconds 3] | review [assets/observations.json]\n  plugin story consult --request \"...\" [--seconds N] [--entry idea|script|material|decided] [--brief] [--output file.json]\n  plugin story check <file.json> | bind <file.json>\n\n通信: tsugite mcp（stdio、いまの案件だけ）\n確認は確認画面だけで承認します。CLI の承認フラグはありません。\nplan は --open を付けない限りブラウザを開きません。--no-open は非推奨で無視します。\nオフライン / mock はサービスアカウント不要。live は明示した非公開接続が必要です。\n",
     "path_notice": "確認画面: {url} （開くには --open）\n",
     "lang_unsupported": "未対応の言語です。ja または en を指定してください。",
     "lang_summary": "表示言語（ja または en）"
@@ -102,7 +102,12 @@
     "sound_label": "音声",
     "sound_present": "あり",
     "sound_absent": "なし",
-    "cost_label": "生成に使うクレジット",
+    "cost_label": "今回追加で必要なクレジット",
+    "balance": "使用済み {spent} ／ 予約中 {reserved} ／ 今回分を引いた残り {remaining}",
+    "reuse_count": "再利用 {count}件",
+    "generation_items": "生成対象　{ids}",
+    "estimate_pending": "未精算の依頼があります。再試行の前に利用履歴を確認してください。",
+    "remake_cost": "再生成の見積もり　{service} {credits} credits",
     "no_generation": "追加生成なし。既存の素材を使います。",
     "generation_count": "生成依頼 {count}件。サービスごとに確認してください。",
     "next_plan": "承認の記録を保存します。生成や書き出しは、このボタンでは始まりません。",

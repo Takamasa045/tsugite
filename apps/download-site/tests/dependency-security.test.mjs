@@ -33,7 +33,7 @@ test("pins every reviewed transitive security fix in the manifest and lockfile",
     readJson("package-lock.json"),
   ]);
 
-  assert.equal(manifest.dependencies.next, "^16.4.2");
+  assert.equal(manifest.dependencies.next, "^16.4.5");
   assert.equal(manifest.devDependencies["eslint-config-next"], "^16.4.2");
   assert.equal(manifest.devDependencies.vinext, "0.0.45");
   assert.deepEqual(manifest.overrides, EXPECTED_OVERRIDES);
@@ -41,7 +41,7 @@ test("pins every reviewed transitive security fix in the manifest and lockfile",
     manifest.scripts["security:audit"],
     "node scripts/security-audit.mjs",
   );
-  assert.equal(lockfile.packages["node_modules/next"].version, "16.4.2");
+  assert.equal(lockfile.packages["node_modules/next"].version, "16.4.5");
   assert.equal(lockfile.packages["node_modules/@babel/core"].version, "7.29.7");
   assert.equal(lockfile.packages["node_modules/brace-expansion"].version, "5.0.12");
   assert.equal(lockfile.packages["node_modules/minimatch"].version, "10.2.5");

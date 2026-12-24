@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { directStory, timingRoles } from './story-direction.mjs';
+import { protectedElements, readStoryDuration } from './story-input.mjs';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import { fail, hash, json, locked, read, write } from './files.mjs';
@@ -12,7 +14,8 @@ const STATUSES = new Set(['known', 'undecided', 'unknown', 'not_applicable']);
 const SOURCES = new Set(['author', 'request', 'framework-flow']);
 const ID = /^[a-z][a-z0-9-]{0,40}$/;
 const ENTRIES = new Set(['idea', 'script', 'material', 'decided']);
-const negation = () => /([^。！？\n]{0,32}?)(にはしない|はしない|しない|不要|いらない|使わない|無し|なし)/g;
+// 「CTAは変更しない」 preserves the CTA. Only a refusal of the feature excludes it.
+const negation = () => /([^。！？、,\n]{0,40}?)(にはしない|はしない|(?<!変更|修正|削除|省略|撤去|除去|カット|差し替え)しない|不要|いらない|使わない|入れない|付けない|つけない|含めない|なし|無し)/g;
 const ADVICE = [
   { id: 'one-second-hook', advice: '冒頭1秒以内に主役の姿か音を出す', applies_when: ['縦型の広告', '強いフックが目的の短尺', 'ループ再生'], exceptions: ['静かな観察', '余韻から入る作品', '続きもので文脈が既にあるとき'] },
   { id: 'alternate-shot-size', advice: '隣接ショットで寄りと引きを交互にする', applies_when: ['対話', 'パフォーマンス', '説明の手順'], exceptions: ['同じ場所を長く見る観察', 'ワンシーンの固定カメラ'] },
@@ -58,7 +61,7 @@ function exclusionTopics(request) {
   for (const match of request.normalize('NFKC').matchAll(negation())) {
     const window = match[1];
     if (/ドラマ|成長物語|人物の成長|主人公の成長/.test(window)) topics.add('drama');
-    if (/cta|行動喚起|広告締め|申込み|申し込み/i.test(window)) topics.add('cta');
+    if (/cta|行動喚起|広告|申込|申し込|購入への誘導/i.test(window)) topics.add('cta');
   }
   return topics;
 }
@@ -87,10 +90,22 @@ function phaseWeight(range) {
   return 1;
 }
 
-export function allocateDuration(seconds, phases, topics = new Set()) {
+// A preset describes pacing. Its sample labels (e.g. CTA) do not describe every film.
+// Integrate the preset weights over equally spaced story stages, preserving total time.
+function fitPacing(weights, count) {
+  if (weights.length === count) return weights;
+  const width = weights.length / count;
+  return Array.from({ length: count }, (_, i) => weights.reduce((sum, weight, j) => {
+    const overlap = Math.min((i + 1) * width, j + 1) - Math.max(i * width, j);
+    return sum + weight * Math.max(0, overlap);
+  }, 0));
+}
+
+
+export function allocateDuration(seconds, phases, topics = new Set(), roles = phases.map(phase => phase.role)) {
   if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600) fail('duration must be a positive number');
   const totalMs = Math.round(seconds * 1000);
-  const weights = phases.map(phase => phaseWeight(phase.range));
+  const weights = fitPacing(phases.map(phase => phaseWeight(phase.range)), roles.length);
   const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
   const raw = weights.map(weight => totalMs * weight / weightSum);
   const floors = raw.map(value => Math.floor(value));
@@ -98,11 +113,11 @@ export function allocateDuration(seconds, phases, topics = new Set()) {
   const order = raw.map((value, index) => ({ index, frac: value - floors[index] })).sort((a, b) => b.frac - a.frac || a.index - b.index);
   for (let n = 0; n < remain; n++) floors[order[n % order.length].index] += 1;
   let cursor = 0;
-  const allocated = phases.map((phase, index) => {
+  const allocated = roles.map((role, index) => {
     const milliseconds = floors[index];
     const startMs = cursor;
     cursor += milliseconds;
-    return { role: displayRole(phase.role, topics), start_ms: startMs, end_ms: cursor, milliseconds, start: startMs / 1000, end: cursor / 1000, seconds: milliseconds / 1000 };
+    return { role: displayRole(role, topics), start_ms: startMs, end_ms: cursor, milliseconds, start: startMs / 1000, end: cursor / 1000, seconds: milliseconds / 1000 };
   });
   if (cursor !== totalMs) fail('duration allocation does not match the requested length');
   return { seconds, sum_milliseconds: cursor, sum: cursor / 1000, phases: allocated };
@@ -128,16 +143,23 @@ function inferEntry(request, entry) {
     if (!ENTRIES.has(entry)) fail('Story entry must be idea, script, material, or decided');
     return entry;
   }
+  if (/採用(?:済み|した|する|(?=[。！？、\s]|$))|決めた構成|構成を映像|構成は確定/.test(request)) return 'decided';
   if (/台本|脚本|セリフを直|台詞を直/.test(request)) return 'script';
   if (/歌詞|サビ|楽曲|曲|mv|素材/i.test(request)) return 'material';
-  if (/採用|決めた構成|構成を映像/.test(request)) return 'decided';
   return 'idea';
 }
 
 function recommend(catalog, request, seconds, entry, topics) {
   const positive = positiveText(request);
+  // A delivery format alone tells us nothing about the story's ending.
+  const formats = new Set(['縦型', 'sns', 'ショート']);
+  const picture = positive.replace(/(?:bgm|音源|音声|音楽|楽曲|効果音)(?:だけ|のみ)?[をはがの]?(?:シームレス)?(?:ループ|リピート)/g, ' ');
   const ranked = catalog.frameworks.map((framework, order) => {
-    const matched = framework.keywords.filter(keyword => positive.includes(String(keyword).toLowerCase()));
+    const matched = framework.keywords.filter(keyword => {
+      const term = String(keyword).toLowerCase();
+      const text = framework.id === 'looped-short' ? picture : positive;
+      return !formats.has(term) && text.includes(term);
+    });
     const term = seconds == null ? 0 : seconds <= 45 ? framework.short_form_score : framework.long_form_score;
     const reason = excludedReason(framework, topics);
     const reasons = [];
@@ -151,12 +173,20 @@ function recommend(catalog, request, seconds, entry, topics) {
   const neutral = new Set(['prep', 'tutorial', 'kishotenketsu', 'jo-ha-kyu', 'inverted-pyramid', 'montage-association']);
   let pool = matchedPool.length ? matchedPool : available.filter(item => neutral.has(item.framework.id));
   if (!pool.length) pool = available;
+  const loop = matchedPool.find(item => item.framework.id === 'looped-short');
+  if (loop && /(?:シームレス|(?<!オープン)ループ)(?:動画|映像|作品|させ|する|して|に|で|を|[。！？、\s]|$)/.test(picture)) {
+    loop.reasons.unshift('依頼のループ指定に合わせて、最後の映像を開始像につなぐ');
+    pool = [loop, ...pool.filter(item => item !== loop)];
+  }
   if (entry === 'decided') {
     const named = available
       .map(item => ({ item, specificity: frameworkMention(request, item.framework) }))
       .filter(candidate => candidate.specificity > 0)
       .sort((a, b) => b.specificity - a.specificity || b.item.ranking_weight - a.item.ranking_weight || a.item.order - b.item.order)[0]?.item;
-    if (named) pool = [named, ...pool.filter(item => item !== named)];
+    if (named) {
+      named.reasons.unshift('依頼で採用済みの構成を優先');
+      pool = [named, ...pool.filter(item => item !== named)];
+    }
   }
   const chosen = pool[0] ?? ranked[0];
   const secondary = pool.filter(item => item !== chosen && item.ranking_weight > 0).slice(0, 2);
@@ -220,12 +250,12 @@ function adviceStatus(id, flags) {
   return 'not_applicable';
 }
 
-function constraintsFrom(request) {
-  return [...new Set([...request.normalize('NFKC').matchAll(negation())].map(match => (match[1] + match[2]).trim()).filter(Boolean))].slice(0, 8);
+function needsConstraint(request, elements) {
+  return !elements.length && !/(?:残したいもの|残すもの|固定条件|制約)(?:は|[：:])?\s*(?:特に)?(?:なし|無し|ない|ありません)/.test(request);
 }
 
 function draftPlan(catalog, request, seconds, entry, topics, recommendation, allocation) {
-  const sentence = request.split(/[。．\n]/)[0].slice(0, 160);
+  const sentence = request.split(/[。．\n]/).find(part => part.trim())?.trim().slice(0, 160) || request.slice(0, 160);
   const musicMentioned = /曲|歌詞|mv|サビ|楽曲/i.test(request);
   const dramaForm = DRAMA.has(recommendation.primary.id) && !topics.has('drama');
   const beats = recommendation.primary.flow.map((step, index) => ({
@@ -241,15 +271,15 @@ function draftPlan(catalog, request, seconds, entry, topics, recommendation, all
   }));
   const open = [];
   if (seconds == null) open.push('長さは未定');
-  const protectedElements = constraintsFrom(request);
-  if (!protectedElements.length) open.push('残したいものは未定');
+  const preserved = protectedElements(request);
+  if (needsConstraint(request, preserved)) open.push('残したいものは未定');
   if (musicMentioned) open.push('曲の拍と歌詞時刻は未確認。確認できるまで入れない');
   const plan = {
     version: 1,
     catalog_revision: catalog.revision,
     form: { id: recommendation.primary.id, scope: sentence },
     audience_experience: { status: 'known', text: sentence, source: 'request' },
-    protected_elements: protectedElements,
+    protected_elements: preserved,
     ending_intention: { status: 'undecided' },
     selected_frameworks: [recommendation.primary, ...recommendation.secondary].map(item => ({ id: item.id, reason: item.reasons.join('。') })),
     beats,
@@ -266,11 +296,10 @@ function draftPlan(catalog, request, seconds, entry, topics, recommendation, all
   return plan;
 }
 
-function questionsFor(request, seconds, protectedElements) {
+function questionsFor(request, seconds, preserved) {
   const questions = [];
-  if (!request.trim()) questions.push('何を残したいか');
-  if (seconds == null && !/\d+\s*(秒|分)/.test(request)) questions.push('長さは何秒ですか');
-  if (!protectedElements.length) questions.push('残したいものは何ですか');
+  if (seconds == null) questions.push('完成尺は何秒ですか');
+  if (needsConstraint(request, preserved)) questions.push('残したいものは何ですか');
   return questions.slice(0, 3);
 }
 
@@ -278,13 +307,13 @@ export async function consult(options = {}) {
   const request = typeof options.request === 'string' ? options.request.trim() : '';
   if (!request) fail('Story consult needs a request');
   if (request.length > 10000) fail('Story request is too long');
-  const seconds = options.seconds == null ? undefined : Number(options.seconds);
+  const seconds = options.seconds == null ? readStoryDuration(request) : Number(options.seconds);
   if (options.seconds != null && (!Number.isFinite(seconds) || seconds <= 0 || seconds > 3600)) fail('duration must be a positive number');
   const catalog = await loadStoryCatalog();
   const entry = inferEntry(request, options.entry);
   const topics = exclusionTopics(request);
   const recommendation = recommend(catalog, request, seconds, entry, topics);
-  const allocation = seconds == null ? null : allocateDuration(seconds, presetFor(catalog, seconds).phases, topics);
+  const allocation = seconds == null ? null : allocateDuration(seconds, presetFor(catalog, seconds).phases, topics, timingRoles(recommendation.primary, request));
   const draft = draftPlan(catalog, request, seconds, entry, topics, recommendation, allocation);
   const issues = validateStoryPlan(draft, null, catalog);
   if (issues.length) fail('Story draft failed its own check: ' + issues[0].message);
@@ -299,6 +328,8 @@ export async function consult(options = {}) {
     questions: questionsFor(request, seconds, draft.protected_elements),
     recommendation: allocation ? { ...recommendation, allocation } : recommendation,
     direction: directionFor(request, topics),
+    staging: directStory({ request, primary: recommendation.primary, allocation,
+      protectedElements: draft.protected_elements, music: draft.music.status }),
     draft,
     meaning_review: 'not_automated',
     wrote: null
@@ -309,7 +340,24 @@ export async function consult(options = {}) {
     await write(options.root, options.output, draft);
     result.wrote = options.output;
   }
-  return result;
+  return options.brief ? storyBrief(result, options.seconds != null) : result;
+}
+
+// Keep the saved draft intact. This projection only changes the caller's response.
+function storyBrief(result, explicitSeconds) {
+  const { scope, generated, approval, external_send, wrote, entry, questions, draft } = result;
+  const { primary, allocation } = result.recommendation;
+  return {
+    scope, generated, approval, external_send, wrote, entry,
+    primary: { id: primary.id, name: primary.name, flow: primary.flow, caution: primary.caution },
+    seconds: allocation?.seconds ?? null,
+    duration_source: explicitSeconds ? 'argument' : allocation ? 'request' : 'undecided',
+    timeline: (allocation?.phases ?? []).map(({ start, end, role }) => ({ start, end, role })),
+    protected_elements: draft.protected_elements,
+    music: draft.music.status,
+    staging: result.staging,
+    questions
+  };
 }
 
 function provenance(catalog) {

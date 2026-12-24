@@ -4,6 +4,13 @@
 [docs/release-notes/github-release-body.md](docs/release-notes/github-release-body.md).
 This changelog does not push the tag or publish the Release.
 
+## Unreleased
+
+- Add shot direction to story consultations, targeted revision previews for generated prompts and local media, and a dependency-free build for offline planning clients.
+- Show incremental generation costs, outstanding reservations, remaining credits and reused shots. Count only newly created media in `make.made`, with completed hits in `reused`. Block over-budget retries before changing a plan.
+
+- Story consultation accepts `--brief` for a compact planning response. Clear Japanese running times and explicit constraints carry into the draft. Timing follows the selected structure and keeps unverified music cues unknown.
+
 ## 2.0.0-alpha.7 - 2026-10-22
 
 - Admit patched Node 22.23.4+, 24.22.1+ and 26.12.1+ in their respective major lines, using one shared runtime policy and a three-OS CI matrix. Keep Node 22.23.4 / npm 10.9.8 as the default until Node 26 LTS and provider acceptance.

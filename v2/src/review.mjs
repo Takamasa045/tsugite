@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import {settle,units} from './budget.mjs';
+import {reserve,settle,units} from './budget.mjs';
 import {fileHash,read,hash} from './files.mjs';
 import {probe} from '../plugins/local/index.mjs';
 import { currentPlan, state, checkScope, requireApproval, status, cleanPreview, saveState, plan } from './core.mjs';
@@ -41,6 +41,15 @@ const headers = {
 function form(token, digest, action, fields, label, disabled = false) {
   return `<form method="post" action="/action">${hidden('csrf', token)}${hidden('digest', digest)}${hidden('action', action)}${Object.entries(fields).map(([k,v]) => hidden(k,v)).join('')}<button type="submit" ${disabled ? 'disabled' : ''}>${escape(label)}</button></form>`;
 }
+async function requestRetry(root, plan, state, task) {
+  // Simulate the extra reservation before invalidating the approved plan.
+  // The real call, including its actual new key, is still reserved only by make.
+  reserve(state.ledger, [{ id: 'preview-' + task.key, service: task.quote.service, credits: task.quote.credits }], plan.budget);
+  const retries = await readJSON(root, '.tsugite/retries.json', {});
+  retries[task.id] = (Object.hasOwn(retries, task.id) ? retries[task.id] : 0) + 1;
+  await write(root, '.tsugite/retries.json', retries);
+}
+
 async function projectLang(root) {
   try {
     const parsed = parse(await read(root, 'tsugite.yaml'), { maxAliasCount: 0 });
@@ -81,15 +90,25 @@ async function html(root, token, lang) {
   const hasFinal = info.output?.status === 'done';
   const first = p.timeline.clips[0];
   const preview = hasFinal || first ? `<div class="screen">${media(first, 0, hasFinal)}</div>` : `<p class="empty">${tr('review.preview_pending')}</p>`;
-  const rows = p.timeline.clips.map((clip, i) => `<li><h3>${tr('review.clip_number', { number: i + 1 })} <span class="subtle">${clip.seconds.toFixed(2)}s</span></h3>${media(clip, i)}<p>${escape(clipMeta(clip))}</p><p>${escape(p.tasks.find(x => x.id === clip.id)?.prompt || clip.path)}</p>${clip.taskKey && clipsScope ? form(token, info.digest, 'retry', { id: clip.id, scope: clipsScope }, tr('review.remake')) : ''}</li>`).join('');
+  const remakeQuote = clip => {
+    const task = p.tasks.find(t => t.key === clip.taskKey);
+    return task ? '<p class="subtle">' + tr('review.remake_cost', { service: escape(task.quote.service), credits: task.quote.credits }) + '</p>' : '';
+  };
+  const rows = p.timeline.clips.map((clip, i) => `<li><h3>${tr('review.clip_number', { number: i + 1 })} <span class="subtle">${clip.seconds.toFixed(2)}s</span></h3>${media(clip, i)}<p>${escape(clipMeta(clip))}</p><p>${escape(p.tasks.find(x => x.id === clip.id)?.prompt || clip.path)}</p>${clip.taskKey && clipsScope ? remakeQuote(clip) + form(token, info.digest, 'retry', { id: clip.id, scope: clipsScope }, tr('review.remake')) : ''}</li>`).join('');
   const recovery = p.tasks.filter(task=>{const job=s.jobs[task.key],entry=s.ledger.entries.find(e=>e.id===task.key);return job?.status==='failed'||job?.status==='uncertain'||entry?.status==='uncertain';}).map(task=>s.jobs[task.key]?.status==='failed'?`<section class="recovery"><h2>${tr('review.failed_title', { id: escape(task.id) })}</h2>${form(token,info.digest,'retry-failed',{key:task.key},tr('review.retry_failed'))}</section>`:`<section class="recovery"><h2>${tr('review.reconcile_title', { id: escape(task.id) })}</h2><p>${tr('review.reconcile_body')}</p><form method="post" action="/action">${hidden('csrf',token)}${hidden('digest',info.digest)}${hidden('action','reconcile')}${hidden('key',task.key)}<input name="receipt" type="text" required aria-label="${escape(tr('review.receipt_label'))}" placeholder="assets/receipt.json"><button type="submit">${tr('review.reconcile_button')}</button></form></section>`).join('');
   const audioSection = (p.timeline.audio ?? []).map((track, i) => `<div class="audio-tracks"><h3>${escape(track.id)} <span class="subtle">${escape(track.kind)} · ${track.seconds}s</span></h3><audio controls preload="metadata" aria-label="${escape(track.id)}" src="/media/audio-${i}"></audio></div>`).join('');
   const stepper = `<nav aria-label="${escape(tr('review.progress'))}"><ol class="steps">${checks.map((item, i) => `<li class="${item.approved ? 'complete' : active === item.stage ? 'active' : ''}"><a href="#stage-${item.stage}" ${active === item.stage ? 'aria-current="step"' : ''}><span class="step-number" aria-hidden="true">${item.approved ? '✓' : i + 1}</span><span>${tr('review.step_' + item.stage)}<small class="step-state">${tr('review.check_' + (item.approved ? 'approved' : 'waiting'))}</small></span></a></li>`).join('')}</ol></nav>`;
-  // Only add credits within one service; distinct service units never mix.
-  const costs = new Map();
-  for (const task of p.tasks) costs.set(task.quote.service, (costs.get(task.quote.service) ?? 0) + task.quote.credits);
-  const noCost = [...costs.values()].every(value => value === 0);
-  const cost = `<div class="cost"><p class="cost-label">${tr('review.cost_label')}</p>${noCost ? `<p class="cost-value">0<span>credits</span></p>` : `<ul>${[...costs].map(([service, amount]) => `<li><strong>${escape(service)}</strong> ${amount} credits</li>`).join('')}</ul>`}<p class="subtle">${tr(p.tasks.length ? 'review.generation_count' : 'review.no_generation', { count: p.tasks.length })}</p></div>`;
+  const { costs, regenerate, reused, unknown } = info.estimate;
+  const balances = Object.entries(costs).map(([service, account]) => {
+    const { additional, spent, reserved, remaining } = account;
+    return `<li><strong>${escape(service)}</strong> ${additional ?? '—'} credits<p class="subtle">${tr('review.balance', { spent, reserved, remaining: remaining ?? '—' })}</p></li>`;
+  });
+  const cost = `<div class="cost"><p class="cost-label">${tr('review.cost_label')}</p>
+    ${balances.length ? `<ul>${balances.join('')}</ul>` : '<p class="cost-value">0<span>credits</span></p>'}
+    ${regenerate.length ? `<p>${tr('review.generation_items', { ids: escape(regenerate.join(', ')) })}</p>` : ''}
+    ${reused.length ? `<p>${tr('review.reuse_count', { count: reused.length })}</p>` : ''}
+    ${unknown.length ? `<p>${tr('review.estimate_pending')}</p>` : ''}
+    <p class="subtle">${tr(regenerate.length || unknown.length ? 'review.generation_count' : 'review.no_generation', { count: new Set([...regenerate, ...unknown]).size })}</p></div>`;
   const current = checks.find(item => item.stage === active);
   const decision = `<aside class="decision" aria-label="${escape(tr('review.decision_label'))}"><span class="state-label ${active ? '' : 'done'}">${tr(active ? 'review.stage_check_' + active : 'review.all_checked')}</span><h2>${tr(active ? 'review.decision_' + active : 'review.complete_title')}</h2><p class="decision-copy">${tr(active ? 'review.decision_copy_' + active : 'review.complete_copy')}</p>${cost}${current ? `<section id="stage-${active}">${current.ready ? '' : `<p class="subtle">${tr('review.preparing_stage')}</p>`}${current.form}<p class="next-copy">${tr('review.next_' + active)}</p></section>` : `<p class="decision-status" role="status">${tr('review.all_checked')}</p>`}<dl><div><dt>${tr('review.duration_label')}</dt><dd>${tr('review.duration_value', { seconds: p.seconds })}</dd></div><div><dt>${tr('review.clips_label')}</dt><dd>${tr('review.clips_value', { count: p.timeline.clips.length })}</dd></div><div><dt>${tr('review.format_label')}</dt><dd>${escape(p.format)}</dd></div><div><dt>${tr('review.sound_label')}</dt><dd>${tr(p.timeline.clips.some(c => c.audio) || p.timeline.audio?.length ? 'review.sound_present' : 'review.sound_absent')}</dd></div></dl><details class="stage-history"><summary>${tr('review.other_checks')}</summary>${checks.filter(item => item.stage !== active).map(item => `<section id="stage-${item.stage}" class="secondary"><h3>${tr('review.stage_check_' + item.stage)}</h3><p>${tr('review.check_' + (item.approved ? 'approved' : 'waiting'))}</p>${item.form}</section>`).join('')}</details></aside>`;
   const technical = (label, value) => `<details><summary>${tr(label)}</summary><pre>${escape(JSON.stringify(value, null, 2))}</pre></details>`;
@@ -162,16 +181,14 @@ export async function review(root, { port = 0, lang } = {}) {
           if (await checkScope(root, 'clips', p, digest, s) !== fields.get('scope')) fail('Stale clips');
           const task = p.tasks.find(x => x.id === fields.get('id'));
           if (!task || s.jobs[task.key]?.status !== 'done') fail('Only a completed clip can be remade');
-          const retries = await readJSON(root, '.tsugite/retries.json', {});
-          retries[task.id] = (retries[task.id] ?? 0) + 1;
-          await write(root, '.tsugite/retries.json', retries); replan = true;
+          await requestRetry(root, p, s, task); replan = true;
         } else if(action==='reconcile'||action==='retry-failed'){
           await requireApproval(root,'plan',p,digest,s);
           const task=p.tasks.find(t=>t.key===fields.get('key')),job=task&&s.jobs[task.key],entry=task&&s.ledger.entries.find(e=>e.id===task.key);
           if(!task||!job||!entry)fail('Unknown reconciliation task');
           if(action==='retry-failed'){
             if(job.status!=='failed'||entry.status!=='settled')fail('Only a settled failed task can be retried');
-            const retries=await readJSON(root,'.tsugite/retries.json',{});retries[task.id]=(retries[task.id]??0)+1;await write(root,'.tsugite/retries.json',retries);replan=true;
+            await requestRetry(root, p, s, task); replan = true;
           }else{
             if(entry.status!=='uncertain'||!['uncertain','done'].includes(job.status))fail('Task is not uncertain');
             const file=fields.get('receipt');if(!file?.startsWith('assets/')||!file.endsWith('.json'))fail('Receipt must be a project-local JSON file');

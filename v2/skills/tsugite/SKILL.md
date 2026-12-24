@@ -1,6 +1,6 @@
 ---
 name: tsugite
-description: Plan, make and export local videos with Tsugite v2, explicit human checks and per-service credit limits.
+description: Plan, direct, revise individual shots, estimate incremental costs and export local videos with Tsugite v2, human checks and per-service credit limits.
 ---
 
 # 継手 / Tsugite
@@ -69,10 +69,23 @@ treat a proposal or mock transcript as an applied/approved final edit.
 Story structure can be discussed before media exists. `plugin story consult --request "..."`
 needs no image, API key, FFmpeg, or confirmation-page approval, and it does not generate
 or send anything. It reads the catalog shipped in this package and does not search a
-parent repository. Keep unknown song timing unknown. `plugin story check` validates ids,
+parent repository. For a first pass use `--brief` to see timing, protected elements and
+open questions. Explicit `--seconds` takes priority over a clear Japanese running time.
+Check inferred details against the request. Use the full response for alternatives and
+`--output` for the complete draft. Keep unknown song timing unknown. `plugin story check` validates ids,
 durations and references only. `plugin story bind` stores the authored plan for the next
 `plan` hash. A story change requires a new human plan check and lists shots to recheck.
 It does not regenerate media or approve anything. See [story consult](../../docs/story-consult.ja.md).
+
+Use `staging.intent` and `staging.stages` for framing, action, transitions and sound.
+Keep the approved script and continuity references. For targeted edits, start with
+`revise --changes edits.json` in the existing project. Each edit is an id and either a
+replacement prompt or a local asset path. Show what changes, what stays, what will
+regenerate, service costs and remaining limits. If blocked, resolve the item first.
+Only apply an authorized edit with `--apply <previewId>`. A new plan needs fresh
+human checks. With only a supplied cut list, use `revise --proposal file.json`
+for a draft. Verify real files and prices on the owning machine before generation.
+See [revision examples](../../docs/revision.ja.md).
 
 Use `init --pack` / `init --template` for timing templates, `plugin knowledge` for
 local guide snapshots, and `plugin skill --to` for explicit client installation.

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { init, plan, make, exportVideo, environment, status, cleanPreview } from './core.mjs';
+import { revise } from './revision.mjs';
+import { revisionReport } from './revision-report.mjs';
 import { review } from './review.mjs';
 import { addNote, pack, importPack, tasteHome } from './taste.mjs';
 import { addPlugin, newPlugin, plugin,bundledPlugin } from './plugins.mjs';
@@ -73,8 +75,9 @@ export async function main(argv = process.argv.slice(2)) {
   const perCommand = {
     init:{'from-v1':{type:'string'},flatten:{type:'string'},'archive-v1':{type:'boolean'},template:{type:'string'},pack:{type:'string'}}, check:{status:{type:'boolean'}},
     plan:{'no-review':{type:'boolean'},open:{type:'boolean'},'no-open':{type:'boolean'},review:{type:'boolean'},port:{type:'string'}},
+    revise:{changes:{type:'string'},apply:{type:'string'},proposal:{type:'string'}},
     make:{}, export:{}, note:{group:{type:'string'},global:{type:'boolean'},pack:{type:'string'},import:{type:'string'}}, clean:{},
-    plugin:{id:{type:'string'},to:{type:'string'},mock:{type:'boolean'},model:{type:'string'},output:{type:'string'},seconds:{type:'string'},'private-guide':{type:'string'},request:{type:'string'},entry:{type:'string'}}, mcp:{}
+    plugin:{id:{type:'string'},to:{type:'string'},mock:{type:'boolean'},model:{type:'string'},output:{type:'string'},seconds:{type:'string'},'private-guide':{type:'string'},request:{type:'string'},entry:{type:'string'},brief:{type:'boolean'}}, mcp:{}
   };
   if (!Object.hasOwn(perCommand,command)) fail('Unknown command');
   const {values,positionals} = parseArgs({ args:extracted.argv.slice(1), options:{...options,...perCommand[command]},allowPositionals:true,strict:true });
@@ -94,6 +97,17 @@ export async function main(argv = process.argv.slice(2)) {
       if (positionals.length !== 1) fail('init needs a new directory');const dest = path.resolve(root,positionals[0]);
       result = values['from-v1'] ? await migrate(path.resolve(root,values['from-v1']),dest,{flatten:values.flatten,archive:values['archive-v1']}) : values.template ? await initTemplate(dest,JSON.parse(await fs.readFile(path.resolve(root,values.template),'utf8'))) : await init(dest);
     }
+  } else if (command === 'revise') {
+    if (positionals.length) fail('Unexpected arguments');
+    if (values.proposal !== undefined) {
+      if (values.apply !== undefined || values.changes !== undefined || !values.proposal.endsWith('.json')) {
+        fail('Use revise --proposal file.json on its own');
+      }
+      result = revisionReport(await readJSON(root, values.proposal));
+    } else {
+      if (!values.changes) fail('Use revise --changes edits.json [--apply previewId]');
+      result = await revise(root, values.changes, values.apply);
+    }
   } else if (command === 'note') {
     if ([values.pack,values.import,positionals.length>0].filter(Boolean).length !== 1) fail('Choose note text, --pack or --import');
     let target = root;
@@ -107,7 +121,7 @@ export async function main(argv = process.argv.slice(2)) {
   } else if (command === 'plugin') {
     const [sub,value] = positionals;
     if(sub!=='guide'&&sub!=='story'&&('seconds' in values||'private-guide' in values))fail('Guidance options require plugin guide');
-    if(sub!=='story'&&('request' in values||'entry' in values))fail('Story options require plugin story');
+    if(sub!=='story'&&('request' in values||'entry' in values||'brief' in values))fail('Story options require plugin story');
     if (sub === 'guide') {
       const [operation,request]=positionals.slice(1);
       const allowed=operation==='select'?['private-guide']:operation==='preview'?['seconds']:[];
@@ -121,12 +135,12 @@ export async function main(argv = process.argv.slice(2)) {
     } else if (sub === 'story') {
       const [operation, file] = positionals.slice(1);
       const story = await import('./story.mjs');
-      const allowed = operation === 'consult' ? ['seconds', 'request', 'entry', 'output'] : [];
+      const allowed = operation === 'consult' ? ['seconds', 'request', 'entry', 'output', 'brief'] : [];
       if (Object.keys(values).some(key => !['project', 'json', ...allowed].includes(key))) fail('Unsupported story option');
-      if (operation === 'consult' && positionals.length === 2) result = await story.consult({ request: values.request, seconds: values.seconds, entry: values.entry, output: values.output, root });
+      if (operation === 'consult' && positionals.length === 2) result = await story.consult({ request: values.request, seconds: values.seconds, entry: values.entry, output: values.output, brief: values.brief, root });
       else if (operation === 'check' && positionals.length === 3) result = await story.checkStoryFile(root, file);
       else if (operation === 'bind' && positionals.length === 3) result = await story.bindStory(root, file);
-      else fail('Use plugin story consult --request "..." [--seconds N] [--entry idea|script|material|decided] [--output file.json] | check file.json | bind file.json');
+      else fail('Use plugin story consult --request "..." [--seconds N] [--entry idea|script|material|decided] [--brief] [--output file.json] | check file.json | bind file.json');
     } else if (sub === 'list' && positionals.length === 1) {
       const registry = await readJSON(root,'.tsugite/plugins.json',{});
       result = await Promise.all(['local',...Object.keys(registry)].map(async id => (await plugin(root,id)).manifest));
