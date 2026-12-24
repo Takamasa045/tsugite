@@ -69,7 +69,10 @@ treat a proposal or mock transcript as an applied/approved final edit.
 Story structure can be discussed before media exists. `plugin story consult --request "..."`
 needs no image, API key, FFmpeg, or confirmation-page approval, and it does not generate
 or send anything. It reads the catalog shipped in this package and does not search a
-parent repository. Keep unknown song timing unknown. `plugin story check` validates ids,
+parent repository. For a first pass use `--brief` to see timing, protected elements and
+open questions. Explicit `--seconds` takes priority over a clear Japanese running time.
+Check inferred details against the request. Use the full response for alternatives and
+`--output` for the complete draft. Keep unknown song timing unknown. `plugin story check` validates ids,
 durations and references only. `plugin story bind` stores the authored plan for the next
 `plan` hash. A story change requires a new human plan check and lists shots to recheck.
 It does not regenerate media or approve anything. See [story consult](../../docs/story-consult.ja.md).

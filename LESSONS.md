@@ -167,3 +167,5 @@ Append-only format:
 - 2026-10-22: Node 26のWeb Storage globalがVitest/jsdomのlocalStorageを隠し、Viewerの61テストが失敗した。ブラウザ試験workerだけに `--no-experimental-webstorage` を渡してjsdom固有のStorageを使う。製品コードの保存処理や実CLIのNode機能を無効化しない。
 
 - 2026-10-22: 確認ページの `Referrer-Policy: no-referrer` はネイティブ form POST の `Origin` を `null` にし、同一originガードと衝突する。クロスoriginへの参照元送信を抑えたまま `same-origin` を使い、Origin/cookie/CSRF/digest/scope の検証を維持する。HTTPクライアントだけでなく実ブラウザの form 操作も隔離サンプルで確認する。
+
+- 2026-12-24: 構成相談で「1分30秒」「衣装は固定」を再質問し、静かなループに申込誘導が付いた。質問と下書きで同じ抽出結果を使い、尺別の見本からは時間の重みだけを取る。部分尺・複数版・音源だけのループ・保持指定なしも対にして、該当時と除外時を実コマンドで点検する。
