@@ -24,18 +24,18 @@ describe("dependency security contracts", () => {
     ]);
 
     expect(manifest.overrides).toMatchObject({
-      "@hono/node-server": "2.0.11",
+      "@hono/node-server": "2.1.13",
       "adm-zip": "npm:fflate@0.8.3",
-      "fast-uri": "3.1.8",
-      hono: "4.13.13",
+      "fast-uri": "3.1.9",
+      hono: "4.13.28",
       "ip-address": "10.7.4",
       postcss: "8.5.25",
-      "postcss-selector-parser": "7.1.6",
+      "postcss-selector-parser": "7.1.8",
       "proxy-addr": "2.0.8",
-      qs: "6.16.0",
+      qs: "6.16.1",
       sharp: "0.35.5",
       "source-map-js": "1.2.2",
-      vite: "8.1.6"
+      vite: "8.1.7"
     });
     expect(manifest.scripts.postinstall).toBe("node backends/hyperframes/apply-pinned-patches.mjs");
     expect(manifest.devDependencies["@tsugite/hyperframes-in-memory-zip"]).toBe(
@@ -52,18 +52,18 @@ describe("dependency security contracts", () => {
       expect(entry.version).toBe("0.8.3");
       expect(String(entry.resolved ?? "")).toMatch(/fflate/);
     }
-    expect(lockfile.packages["node_modules/@hono/node-server"].version).toBe("2.0.11");
+    expect(lockfile.packages["node_modules/@hono/node-server"].version).toBe("2.1.13");
     expect(lockfile.packages["node_modules/@modelcontextprotocol/sdk"].version).toBe("1.32.1");
-    expect(lockfile.packages["node_modules/fast-uri"].version).toBe("3.1.8");
-    expect(lockfile.packages["node_modules/qs"].version).toBe("6.16.0");
-    expect(lockfile.packages["node_modules/hono"].version).toBe("4.13.13");
+    expect(lockfile.packages["node_modules/fast-uri"].version).toBe("3.1.9");
+    expect(lockfile.packages["node_modules/qs"].version).toBe("6.16.1");
+    expect(lockfile.packages["node_modules/hono"].version).toBe("4.13.28");
     expect(lockfile.packages["node_modules/ip-address"].version).toBe("10.7.4");
     expect(lockfile.packages["node_modules/postcss"].version).toBe("8.5.25");
-    expect(lockfile.packages["node_modules/postcss-selector-parser"].version).toBe("7.1.6");
+    expect(lockfile.packages["node_modules/postcss-selector-parser"].version).toBe("7.1.8");
     expect(lockfile.packages["node_modules/proxy-addr"].version).toBe("2.0.8");
     expect(lockfile.packages["node_modules/source-map-js"].version).toBe("1.2.2");
     expect(lockfile.packages["node_modules/sharp"].version).toBe("0.35.5");
-    expect(lockfile.packages["node_modules/vite"].version).toBe("8.1.6");
+    expect(lockfile.packages["node_modules/vite"].version).toBe("8.1.7");
     expect(manifest.scripts["security:audit"]).toBe(
       "node scripts/offline-audit.mjs --omit=dev --audit-level=moderate && node scripts/offline-audit.mjs --audit-level=moderate"
     );
