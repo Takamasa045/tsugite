@@ -10,9 +10,10 @@ const require = createRequire(import.meta.url);
 
 const EXPECTED_OVERRIDES = {
   "@babel/core": "7.29.7",
+  "@vercel/og": "1.1.0",
   "brace-expansion": "5.0.12",
-  "minimatch": "10.2.5",
-  "fast-uri": "3.1.8",
+  "minimatch": "11.0.10",
+  "fast-uri": "3.1.9",
   "js-yaml": "4.3.2",
   "fflate@0.7.4": "0.7.5",
   nanoid: "3.3.18",
@@ -21,6 +22,7 @@ const EXPECTED_OVERRIDES = {
   "sharp": "0.35.5",
   "source-map-js": "1.2.2",
   "undici": "7.30.1",
+  "ws@8.21.0": "8.23.0",
 };
 
 async function readJson(name) {
@@ -36,6 +38,7 @@ test("pins every reviewed transitive security fix in the manifest and lockfile",
   assert.equal(manifest.dependencies.next, "^16.4.5");
   assert.equal(manifest.devDependencies["eslint-config-next"], "^16.4.2");
   assert.equal(manifest.devDependencies.vinext, "0.0.45");
+  assert.equal(manifest.devDependencies.vite, "8.3.7");
   assert.deepEqual(manifest.overrides, EXPECTED_OVERRIDES);
   assert.equal(
     manifest.scripts["security:audit"],
@@ -43,12 +46,15 @@ test("pins every reviewed transitive security fix in the manifest and lockfile",
   );
   assert.equal(lockfile.packages["node_modules/next"].version, "16.4.5");
   assert.equal(lockfile.packages["node_modules/@babel/core"].version, "7.29.7");
+  // @vercel/og bundles Satori into both its Node and edge entry points.
+  assert.equal(lockfile.packages["node_modules/@vercel/og"].version, "1.1.0");
+  assert.equal(lockfile.packages["node_modules/satori"].version, "0.65.0");
   assert.equal(lockfile.packages["node_modules/brace-expansion"].version, "5.0.12");
-  assert.equal(lockfile.packages["node_modules/minimatch"].version, "10.2.5");
+  assert.equal(lockfile.packages["node_modules/minimatch"].version, "11.0.10");
   assert.equal(lockfile.packages["node_modules/react"].version, "19.3.1");
   assert.equal(lockfile.packages["node_modules/react-dom"].version, "19.3.1");
   assert.equal(lockfile.packages["node_modules/react-server-dom-webpack"].version, "19.3.1");
-  assert.equal(lockfile.packages["node_modules/fast-uri"].version, "3.1.8");
+  assert.equal(lockfile.packages["node_modules/fast-uri"].version, "3.1.9");
   assert.equal(lockfile.packages["node_modules/js-yaml"].version, "4.3.2");
   assert.equal(lockfile.packages["node_modules/nanoid"].version, "3.3.18");
   assert.equal(lockfile.packages["node_modules/postcss"].version, "8.5.25");
@@ -57,6 +63,8 @@ test("pins every reviewed transitive security fix in the manifest and lockfile",
   assert.equal(lockfile.packages["node_modules/source-map-js"].version, "1.2.2");
   assert.equal(lockfile.packages["node_modules/undici"].version, "7.30.1");
   assert.equal(lockfile.packages["node_modules/vinext"].version, "0.0.45");
+  assert.equal(lockfile.packages["node_modules/vite"].version, "8.3.7");
+  assert.equal(lockfile.packages["node_modules/ws"].version, "8.23.0");
   assert.equal(lockfile.packages["node_modules/image-size"], undefined);
   // No unpatched brace-expansion leftovers after the global override.
   for (const [path, entry] of Object.entries(lockfile.packages)) {
@@ -127,11 +135,13 @@ test("keeps the patched PostCSS, URI, YAML, glob, and image paths operational", 
     },
   );
 
-  // Global override pins brace-expansion@5.0.9 for every consumer (including nested
-  // minimatch trees), so a single hoisted module is the operational path.
   const braceExpansion = require("brace-expansion");
   assert.equal(typeof braceExpansion.expand, "function");
   assert.deepEqual(braceExpansion.expand("a{},{},b"), ["a{},{},b"]);
+  const { Minimatch } = require("minimatch");
+  const files = new Minimatch("app/**/*.{ts,tsx}");
+  assert.ok(files.match("app/page.tsx"));
+  assert.ok(!files.match("app/globals.css"));
 
   const image = await sharp({
     create: {
@@ -147,4 +157,20 @@ test("keeps the patched PostCSS, URI, YAML, glob, and image paths operational", 
     { format: image.info.format, width: image.info.width, height: image.info.height },
     { format: "png", width: 2, height: 2 },
   );
+});
+
+test("renders a PNG through the vinext Open Graph shim", async () => {
+  const [{ createElement }, { ImageResponse }, { default: sharp }] = await Promise.all([
+    import("react"),
+    import("vinext/shims/og"),
+    import("sharp"),
+  ]);
+  const response = new ImageResponse(createElement("div", null, "Tsugite"), {
+    width: 160,
+    height: 80,
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("content-type"), "image/png");
+  const { format, width, height } = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+  assert.deepEqual({ format, width, height }, { format: "png", width: 160, height: 80 });
 });

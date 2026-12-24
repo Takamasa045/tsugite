@@ -2,7 +2,7 @@
 
 - Opt-in runtime only: `npm run editframe:install` (`npm ci --prefix backends/editframe/runtime`). Doctor and render must not run `npm install`, `npx`, or download FFmpeg/Playwright browsers.
 - Wrapper: `node backends/editframe/cli.mjs`. Allowed tokens are `--version` / `-V` / `-h` / `--help`, `preview`, and `render`. Cloud commands (`auth`, `sync`, `cloud-render`, `transcribe`, `webhook`, `process`) are rejected.
-- Pin `@editframe/cli@0.60.34`, `@editframe/elements@0.60.34`, `@editframe/vite-plugin@0.60.34`, the matching API/Assets/dev-server packages, `puppeteer-core@25.10.0` and `vite@8.3.1`; override the transitive MCP SDK to 1.32.1. Unscoped `editframe` is not the CLI.
+- Pin `@editframe/cli@0.60.34`, `@editframe/elements@0.60.34`, `@editframe/vite-plugin@0.60.34`, the matching API/Assets/dev-server packages, `puppeteer-core@25.13.0` and `vite@8.3.7`; override the transitive MCP SDK to 1.32.1. Unscoped `editframe` is not the CLI.
 - Child env always sets `EF_NO_TELEMETRY=1` and drops `EF_TOKEN`, `EF_HOST`, `EF_RENDER_HOST`, and `EDITFRAME_TOKEN`.
 - Local media is copied to a fresh `editframe-renders/<id>/public/media` directory and referenced as `/media/<generated-name>`. Do not emit `src="assets/..."`. Verify HTML `text/html` and media `video/*` from the owned 127.0.0.1 listener before `editframe render --url`.
 - Captions are plain timed `ef-text` from the manifest. whisper and `ef-captions` JSON are not required.

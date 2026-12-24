@@ -739,6 +739,16 @@ describe("editframe runtime resolver", () => {
     }
   });
 
+  it("accepts the versions installed by the Editframe runtime lockfile", async () => {
+    const runtime = resolve("backends/editframe/runtime");
+    const manifest = JSON.parse(await readFile(join(runtime, "package.json"), "utf8"));
+    const lock = JSON.parse(await readFile(join(runtime, "package-lock.json"), "utf8"));
+    for (const [name, version] of Object.entries(PINNED_RUNTIME)) {
+      expect(manifest.dependencies[name], name).toBe(version);
+      expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);
+    }
+  });
+
   it("points at the pinned runtime CLI entry when present", () => {
     const resolved = resolveEditframeCli();
     if (resolved.ok) {

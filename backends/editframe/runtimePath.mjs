@@ -12,8 +12,8 @@ export const PINNED_RUNTIME = Object.freeze({
   "@editframe/api": "0.60.34",
   "@editframe/assets": "0.60.34",
   "@editframe/dev-server": "0.60.34",
-  "puppeteer-core": "25.10.0",
-  vite: "8.3.1"
+  "puppeteer-core": "25.13.0",
+  vite: "8.3.7"
 });
 
 export function runtimeRoot() {
